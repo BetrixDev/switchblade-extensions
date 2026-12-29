@@ -1,0 +1,26 @@
+schema = 1
+slug = "tarkov"
+title = "Tarkov"
+icon = "play.circle.fill"
+tint = "amber"
+
+[capabilities]
+exec = true
+
+[[commands]]
+name = "eft"
+title = "Escape from Tarkov"
+subtitle = "Launch through the BSG Launcher"
+keyword = "tarkov"
+keywords = ["eft", "bsg", "battlestate", "play"]
+cwd = "~/.config/switchblade/extensions/tarkov"
+argv = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "launch.ps1", "-Game", "eft"]
+
+[[commands]]
+name = "arena"
+title = "Tarkov Arena"
+subtitle = "Launch through the BSG Launcher"
+keyword = "arena"
+keywords = ["tarkov", "bsg", "battlestate", "play"]
+cwd = "~/.config/switchblade/extensions/tarkov"
+argv = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "launch.ps1", "-Game", "arena"]
