@@ -1,0 +1,17 @@
+schema = 1
+slug = "explorer-tools"
+title = "Explorer Tools"
+icon = "folder"
+tint = "amber"
+
+[capabilities]
+exec = true
+
+[[commands]]
+name = "open-terminal"
+title = "Open Terminal Here"
+subtitle = "In the current File Explorer folder"
+icon = "terminal"
+keywords = ["explorer", "folder", "wt", "shell", "powershell"]
+cwd = "~/.config/switchblade/extensions/explorer-tools"
+argv = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "open-terminal.ps1"]
