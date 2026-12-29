@@ -24,3 +24,7 @@ After that, run **Sync GitHub Repos** in Switchblade whenever your repos change.
 
 The generated `switchblade.toml` includes the names of your private repos. It's in `.gitignore`, so
 keep it out of commits if you fork this repo.
+
+## License
+
+[MIT](LICENSE)
