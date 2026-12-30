@@ -1,0 +1,6 @@
+/// Tarkov Wiki search plugin for Switchblade.
+Package {
+    name: "tarkov_wiki"
+    caps: []
+    deps: [Dep { name: "plugin" }]
+}

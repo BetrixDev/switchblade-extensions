@@ -1,0 +1,20 @@
+schema = 2
+abi = 1
+slug = "tarkov-wiki"
+title = "Tarkov Wiki"
+version = "0.1.0"
+icon = "book"
+tint = "amber"
+wasm = "plugin.wasm"
+
+[capabilities]
+http = ["escapefromtarkov.fandom.com"]
+clipboard = "write"
+notify = true
+open = ["https://"]
+
+[[commands]]
+name = "search"
+title = "Search Tarkov Wiki"
+mode = "view"
+keywords = ["eft", "fandom", "items", "quests", "maps"]

@@ -1,0 +1,185 @@
+/// Live search for the Escape from Tarkov wiki (MediaWiki opensearch API).
+namespace tarkov_wiki
+
+priv const API_URL: str = "https://escapefromtarkov.fandom.com/api.php"
+priv const PAGE_URL_PREFIX: str = "https://escapefromtarkov.fandom.com/wiki/"
+priv const MAX_RESULTS: str = "20"
+priv const MAX_JSON_DEPTH: u64 = 8
+/// Wait for a pause in typing so each keystroke doesn't send a request.
+priv const DEBOUNCE_MS: u32 = 150
+
+pub struct Page {
+    pub title: str
+    pub url: str
+}
+
+pub struct State {
+    pub query: str = ""
+    pub pages: Vec<Page> = []
+    pub timer: Option<plugin.TimerId> = .None
+    pub in_flight: Option<plugin.ReqId> = .None
+    pub loading: bool = false
+    pub error: str = ""
+}
+
+priv fn str_list(value: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match value {
+        std.json.Value.List { items } => {
+            for i in 0..items.len() {
+                match items[i] {
+                    std.json.Value.Str { value: text } => out.push(text.clone()),
+                    _ => out.push(""),
+                }
+            }
+        }
+        _ => (),
+    }
+    out
+}
+
+/// The response is `[query, [titles], [descriptions], [urls]]`.
+priv fn parse_pages(body: [u8]) -> Result<Vec<Page>, str> {
+    let root = match try std.json.decode_value_bytes(body, MAX_JSON_DEPTH) {
+        .Ok(parsed) => parsed,
+        .Err(_) => return .Err("The wiki sent an unreadable response"),
+    }
+    let out: Vec<Page> = []
+    match root {
+        std.json.Value.List { items } => {
+            if items.len() < 4 { return .Err("The wiki sent an unexpected response") }
+            let titles = str_list(items[1])
+            let urls = str_list(items[3])
+            for i in 0..titles.len() {
+                if i >= urls.len() { break () }
+                if titles[i].is_empty() || !urls[i].starts_with(PAGE_URL_PREFIX) { continue }
+                out.push(Page { title: titles[i].clone(), url: urls[i].clone() })
+            }
+        }
+        _ => return .Err("The wiki sent an unexpected response"),
+    }
+    .Ok(move out)
+}
+
+priv fn cancel_pending(mut s: State) needs { plugin.Http, plugin.Timer } {
+    if s.timer is .Some(timer) { plugin.Timer.cancel(timer) }
+    if s.in_flight is .Some(request) { plugin.Http.cancel(request) }
+    s.timer = .None
+    s.in_flight = .None
+    s.loading = false
+}
+
+priv fn fetch(mut s: State) needs { plugin.Http, plugin.Timer } {
+    cancel_pending(mut s)
+    if s.query.is_empty() { return }
+    let params: Vec<(str, str)> = [
+        ("action", "opensearch"),
+        ("format", "json"),
+        ("limit", MAX_RESULTS),
+        ("search", s.query.clone()),
+    ]
+    match try plugin.Http.get(API_URL, query: params) {
+        .Ok(request) => {
+            s.in_flight = .Some(request)
+            s.loading = true
+            s.error = ""
+        }
+        .Err(err) => s.error = err.message("Couldn't search the wiki"),
+    }
+}
+
+priv fn set_query(mut s: State, text: str) needs { plugin.Http, plugin.Timer } {
+    let query = std.text.trim(text)
+    if query == s.query { return }
+    cancel_pending(mut s)
+    s.query = query
+    s.error = ""
+    if s.query.is_empty() {
+        s.pages = []
+        return
+    }
+    match try plugin.Timer.after(DEBOUNCE_MS) {
+        .Ok(timer) => {
+            s.timer = .Some(timer)
+            s.loading = true
+        }
+        .Err(_) => fetch(mut s),
+    }
+}
+
+pub fn on(mut s: State, ev: plugin.Event) needs { plugin.Http, plugin.Timer, plugin.Shell, plugin.Clipboard, plugin.Notify } {
+    match ev {
+        .Launch { trigger, .. } => {
+            s.query = match trigger { .Command { arg, .. } => std.text.trim(arg), _ => "" }
+            fetch(mut s)
+        }
+        .Query { text, composing } => {
+            if !composing { set_query(mut s, text) }
+        }
+        .Tick { id, .. } => {
+            if s.timer == .Some(id) { fetch(mut s) }
+        }
+        .Refresh { .. } => fetch(mut s),
+        .HttpDone { id, result } => {
+            if s.in_flight != .Some(id) { return }
+            s.in_flight = .None
+            s.loading = false
+            match result {
+                .Ok(response) => {
+                    if response.status < 200 || response.status >= 300 {
+                        s.error = "The wiki returned HTTP ${response.status}"
+                    } else {
+                        match parse_pages(response.body) {
+                            .Ok(pages) => s.pages = move pages,
+                            .Err(message) => s.error = message,
+                        }
+                    }
+                }
+                .Err(err) => s.error = err.message("Couldn't reach the wiki"),
+            }
+        }
+        // Items use their page URL as the ID.
+        .Action { id, item_id } => {
+            if !item_id.starts_with(PAGE_URL_PREFIX) { return }
+            if id == "open" {
+                match try plugin.Shell.open(item_id) {
+                    .Ok(_) => plugin.Shell.close(),
+                    .Err(err) => s.error = err.message("Couldn't open the page"),
+                }
+            } else if id == "copy" {
+                match try plugin.Clipboard.copy(item_id) {
+                    .Ok(_) => plugin.Notify.toast("Copied link"),
+                    .Err(err) => s.error = err.message("Couldn't copy the link"),
+                }
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn draw(s: State) -> plugin.View {
+    let items: Vec<plugin.ListItem> = Vec.with_capacity<plugin.ListItem>(s.pages.len())
+    for page in s.pages {
+        items.push(plugin.item(page.url, page.title,
+            icon: "book",
+            tint: "amber",
+            actions: [
+                plugin.action("open", "Open in Browser", icon: "globe"),
+                plugin.action("copy", "Copy Link", icon: "link", shortcut: "primary+c"),
+            ]))
+    }
+    let empty = if s.query.is_empty() {
+        plugin.empty("Search the Tarkov Wiki", icon: "book", message: "Find items, quests, maps, keys and bosses.")
+    } else if s.loading {
+        plugin.empty("Searching…", icon: "magnifyingglass")
+    } else {
+        plugin.empty("No pages found", icon: "magnifyingglass", message: "Nothing matched \"${s.query}\". Check the spelling.")
+    }
+    plugin.list(
+        placeholder: "Search the Tarkov Wiki…",
+        loading: s.loading,
+        error: s.error.clone(),
+        items: items,
+        empty: .Some(empty),
+    )
+}
